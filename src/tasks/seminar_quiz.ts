@@ -1001,7 +1001,8 @@ async function processSeminarQuiz(
       try {
         const { getDb } = await import('../services/storage');
         const row = getDb().prepare('SELECT is_advanced_survey FROM seminars WHERE seminar_id = ?').get(seminarId) as
-          { is_advanced_survey: number } | undefined;
+          | { is_advanced_survey: number }
+          | undefined;
         if (row && row.is_advanced_survey === 1) {
           isDbAdvanced = true;
           console.log(`[seminar_quiz] DB에서 심화설문 감지 (seminarId=${seminarId})`);
@@ -1445,7 +1446,15 @@ async function processSeminarQuiz(
       suspectedAdvancedType = 'not_advanced_suspected';
     }
 
-    if (channelResults.length === 0 && !effectiveIsAdvancedSurvey && !suspectedAdvancedSurvey) {
+    // 퀴즈 없이 설문만 있는 일반 세미나(심화설문/심화설문 의심 아님) 판정
+    const isQuizAbsentGeneralSurvey =
+      channelResults.length === 0 && !effectiveIsAdvancedSurvey && !suspectedAdvancedSurvey;
+
+    // 설문 문항을 실제로 하나도 읽지 못한 경우(미신청·이미 제출·로딩 실패 등)에만
+    // 제출하지 않고 알림 후 종료한다.
+    // (accumulatedQuestions는 페이지별 중복을 제거해 누적되며 마지막 페이지 문항도 이미 포함한다.
+    //  allParsedQuestions는 lastPageQuestions를 한 번 더 이어 붙인 목록이므로 존재 여부 판정에만 쓴다.)
+    if (isQuizAbsentGeneralSurvey && allParsedQuestions.length === 0) {
       const message = seminarName
         ? `ℹ️ ${seminarName} 설문 페이지에서 퀴즈를 찾지 못했습니다.`
         : 'ℹ️ 설문 페이지에서 퀴즈를 찾지 못했습니다.';
@@ -1454,6 +1463,9 @@ async function processSeminarQuiz(
       await sendTelegram(message, shotPath);
       return { success: true, hasQuizResult: false, message, surveyQuestionCnt: accumulatedQuestions.length };
     }
+
+    // 퀴즈는 없지만 설문 문항이 실제로 있는 일반 세미나는 아래 일반 세미나
+    // `제출하기` 클릭 및 확인 모달 처리 블록까지 진행해 설문을 제출한다.
 
     // 심화설문 문항 수: HTTP API 또는 마지막 페이지의 문항 수로 산정 (주관식이 0개인 경우 심화N 대신 심화설문?으로 처리하기 위해 0)
     let depthSurveyCount = 0;
@@ -1465,13 +1477,9 @@ async function processSeminarQuiz(
       }
     }
 
-    const resultMessage = formatQuizResults(
-      channelResults,
-      _hasUnknown,
-      _hasMultipleMatches,
-      depthSurveyCount,
-      suspectedAdvancedSurvey,
-    );
+    const resultMessage = isQuizAbsentGeneralSurvey
+      ? '퀴즈 없음 (설문만 제출)'
+      : formatQuizResults(channelResults, _hasUnknown, _hasMultipleMatches, depthSurveyCount, suspectedAdvancedSurvey);
 
     // ── 심화설문(또는 심화설문 의심)인 경우: 제출 금지 ─────────────────────────
     if (effectiveIsAdvancedSurvey || suspectedAdvancedSurvey) {
@@ -1602,10 +1610,14 @@ async function processSeminarQuiz(
       )
       .first();
     const submitVisible = await submitBtn.isVisible({ timeout: 3000 }).catch(() => false);
+    let submitClicked = false;
     if (submitVisible) {
       await submitBtn.scrollIntoViewIfNeeded().catch(() => {});
       await submitBtn.click({ force: true }).catch(() => {});
+      submitClicked = true;
       console.log('[seminar_quiz] "제출하기" 버튼 클릭 완료');
+    } else {
+      console.warn('[seminar_quiz] "제출하기" 버튼을 찾지 못했습니다.');
     }
 
     // 제출하기 클릭 후 모달/다이얼로그 및 페이지 이동 대기
@@ -1681,7 +1693,8 @@ async function processSeminarQuiz(
     return {
       success: true,
       hasQuizResult: channelResults.length > 0,
-      message: resultMessage,
+      // 퀴즈 없이 진행한 경우 실제 제출 클릭 여부까지 반영한다
+      message: isQuizAbsentGeneralSurvey && !submitClicked ? '퀴즈 없음' : resultMessage,
       isSuspectedAdvancedSurvey: false,
       surveyQuestionCnt: accumulatedQuestions.length,
     };
