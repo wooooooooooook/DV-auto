@@ -1671,6 +1671,7 @@ async function processSeminarQuiz(
         console.warn('[seminar_quiz] /outro 이동 미확인, 현재 페이지 스크린샷 전송');
       }
 
+      await page.waitForTimeout(2000);
       await page.screenshot({ path: submitShotPath, fullPage: true }).catch(() => {});
       const submitStatus = navigatedToOutro ? '✅ 설문 제출 완료' : '⚠️ 설문 제출 결과 불확실';
       const seminarPageUrl = seminarId ? `https://m.doctorville.co.kr/cme/seminar/${seminarId}` : initialUrl;
