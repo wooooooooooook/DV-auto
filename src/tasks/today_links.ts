@@ -4,6 +4,7 @@ import * as storage from '../services/storage';
 import * as seminarRepo from '../services/seminar_repository';
 import { TODAY_QUIZ_INFO_KEY, type CachedTodayQuizInfo } from './today_quiz';
 import { isLowCapacitySeminar } from '../modules/seminar_api';
+import { isPastSeminar } from '../services/seminar_sync_service';
 import { getSeminarPeriod } from '../services/seminar_monitor_trigger';
 import { fetchSurveyMainList } from '../modules/seminar_survey_api';
 import type { ActiveSurveyItem } from '../modules/html_parser';
@@ -158,11 +159,12 @@ function getTodayDateStrings(customDateInput?: string) {
   };
 }
 
-function getYesterdayAddedSeminars(yesterdayIso: string): StoredNewSeminars['seminars'] {
+function getYesterdayAddedSeminars(yesterdayIso: string, referenceNowMs = Date.now()): StoredNewSeminars['seminars'] {
   const storedSeminars = seminarRepo.getSeminarsByDetectedDate(yesterdayIso);
 
   return storedSeminars
     .filter((seminar) => !isLowCapacitySeminar(seminar))
+    .filter((seminar) => !isPastSeminar({ date: seminar.date, time: seminar.time }, referenceNowMs))
     .map((seminar) => ({
       name: seminar.name,
       url: seminar.url,
@@ -544,7 +546,9 @@ async function run({ page, args }: Partial<PlaywrightRunArgs> = {}, taskOptions?
     const seminarMessage = await collectTodaySeminarMessage(page, inputDate);
     const activeSurveys = await collectActiveSurveys(isCustomDate ? isoDate : undefined);
 
-    const storedNewSeminars = getYesterdayAddedSeminars(yesterdayIso);
+    const customReferenceMs = isCustomDate ? Date.parse(`${isoDate}T00:00:00+09:00`) : Date.now();
+    const referenceNowMs = Number.isNaN(customReferenceMs) ? Date.now() : customReferenceMs;
+    const storedNewSeminars = getYesterdayAddedSeminars(yesterdayIso, referenceNowMs);
 
     const { message, options } = formatTodayLinksBroadcast({
       quizInfo,

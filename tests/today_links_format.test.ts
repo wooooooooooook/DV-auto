@@ -279,8 +279,8 @@ function testYesterdayAddedSeminarsFilter() {
 
   seminarRepo.setAllSeminars(testSeminars);
 
-  // 실행
-  const result = getYesterdayAddedSeminars(yesterdayIso);
+  // 실행 (2026-08-18 09:00 KST 기준)
+  const result = getYesterdayAddedSeminars(yesterdayIso, Date.parse('2026-08-18T09:00:00+09:00'));
 
   // 검증: 전날(detectedDate === yesterdayIso)이며 정원 100명 이상인 것만 2건 포함
   assert.strictEqual(result.length, 2, '전날 detectedDate 세미나 중 정원 100명 이상 2개만 포함되어야 함');
@@ -616,6 +616,83 @@ function testActiveSurveysSectionFormat() {
   assert.strictEqual(surveyButton?.url, 'https://www.doctorville.co.kr/survey/main');
 }
 
+function testYesterdayAddedSeminarsExcludesPastSeminars() {
+  const yesterdayIso = '2026-08-17';
+  const referenceNowMs = Date.parse('2026-08-18T09:00:00+09:00');
+
+  const testSeminars: seminarRepo.SeminarListItem[] = [
+    {
+      name: '어제 추가되고 어제 이미 종료된 세미나 (제외됨)',
+      url: 'https://m.doctorville.co.kr/cme/seminar/6001',
+      seminarId: '6001',
+      isPointExcluded: false,
+      isAdvancedSurvey: false,
+      nightTime: false,
+      currentCount: '10',
+      totalCount: '100',
+      date: '2026-08-17',
+      time: '13:00~14:00',
+      detectedDate: yesterdayIso,
+      detectedAt: '2026-08-17T09:00:00.000Z',
+    },
+    {
+      name: '어제 추가되고 오늘 이미 종료된 아침 세미나 (제외됨)',
+      url: 'https://m.doctorville.co.kr/cme/seminar/6002',
+      seminarId: '6002',
+      isPointExcluded: false,
+      isAdvancedSurvey: false,
+      nightTime: false,
+      currentCount: '10',
+      totalCount: '100',
+      date: '2026-08-18',
+      time: '07:30~08:30',
+      detectedDate: yesterdayIso,
+      detectedAt: '2026-08-17T10:00:00.000Z',
+    },
+    {
+      name: '어제 추가되고 오늘 진행 예정인 점심 세미나 (포함됨)',
+      url: 'https://m.doctorville.co.kr/cme/seminar/6003',
+      seminarId: '6003',
+      isPointExcluded: false,
+      isAdvancedSurvey: false,
+      nightTime: false,
+      currentCount: '10',
+      totalCount: '100',
+      date: '2026-08-18',
+      time: '13:00~14:00',
+      detectedDate: yesterdayIso,
+      detectedAt: '2026-08-17T11:00:00.000Z',
+    },
+    {
+      name: '어제 추가되고 내일 진행 예정인 세미나 (포함됨)',
+      url: 'https://m.doctorville.co.kr/cme/seminar/6004',
+      seminarId: '6004',
+      isPointExcluded: false,
+      isAdvancedSurvey: false,
+      nightTime: false,
+      currentCount: '10',
+      totalCount: '100',
+      date: '2026-08-19',
+      time: '13:00~14:00',
+      detectedDate: yesterdayIso,
+      detectedAt: '2026-08-17T12:00:00.000Z',
+    },
+  ];
+
+  seminarRepo.setAllSeminars(testSeminars);
+
+  try {
+    const result = getYesterdayAddedSeminars(yesterdayIso, referenceNowMs);
+    assert.deepStrictEqual(
+      result.map((s) => s.seminarId),
+      ['6003', '6004'],
+      '이미 지나간 세미나(6001, 6002)는 제외되고 예정된 세미나(6003, 6004)만 포함되어야 함',
+    );
+  } finally {
+    seminarRepo.clearSeminars();
+  }
+}
+
 describe('today_links_format 단위 테스트', () => {
   it('testTodayLinksFormatWithUserExample', () => {
     testTodayLinksFormatWithUserExample();
@@ -651,5 +728,9 @@ describe('today_links_format 단위 테스트', () => {
 
   it('testCollectTodaySeminarMessageIncludesMorningSeminars', async () => {
     await testCollectTodaySeminarMessageIncludesMorningSeminars();
+  });
+
+  it('testYesterdayAddedSeminarsExcludesPastSeminars', () => {
+    testYesterdayAddedSeminarsExcludesPastSeminars();
   });
 });
