@@ -2,6 +2,8 @@ import { Telegraf } from 'telegraf';
 import https from 'https';
 import { setBot } from './bot_instance';
 import * as logger from './logger';
+import { isDoctorvilleServiceStopped } from '../core/sunset';
+import { startSunsetWatchdog } from './sunset_watchdog';
 import { adminCommands, noticeCommands } from './telegram/command_definitions';
 import { syncBotCommands } from './telegram/command_sync';
 import { setupNoticeBotMiddleware, setupNoticeBotCommands } from './telegram/notice_handlers';
@@ -62,12 +64,20 @@ function launch(): void {
     );
   }
   if (noticeBot) {
-    noticeBot.launch();
-    logger.info('Notice bot started');
-    syncBotCommands(noticeBot, noticeCommands, 'Notice bot').catch((err) =>
-      logger.error('Failed to sync notice bot commands', err),
-    );
+    // 2026-12-23(KST)부터 공지봇은 운영을 중단한다. (관리자봇만 유지)
+    if (isDoctorvilleServiceStopped()) {
+      setBot('notice', null);
+      logger.warn('[sunset] 닥터빌 서비스 중단 상태이므로 공지봇을 실행하지 않습니다. (관리자봇만 유지)');
+    } else {
+      noticeBot.launch();
+      logger.info('Notice bot started');
+      syncBotCommands(noticeBot, noticeCommands, 'Notice bot').catch((err) =>
+        logger.error('Failed to sync notice bot commands', err),
+      );
+    }
   }
+  // 프로세스가 중단일을 넘겨 계속 실행되는 경우를 대비해 중단일 감시를 시작한다.
+  startSunsetWatchdog();
 }
 
 function stop(): void {

@@ -36,6 +36,7 @@ import { checkAndWatchMedigateSymposiums } from '../services/medigate_monitor_se
 import { restoreDataFilesFromSyncRepo } from '../services/git_sync';
 import { isDockerEnv } from './runtime_env';
 import { fetchFormattedCommitInfo, formatCommitInfo } from './version';
+import { getDoctorvilleServiceState } from './sunset';
 import type { Task } from '../types';
 
 dns.setDefaultResultOrder('ipv4first');
@@ -553,17 +554,29 @@ async function bootstrap(): Promise<void> {
 
   const nowStr = new Date().toLocaleString('ko-KR', { timeZone: TIMEZONE });
   const commitInfo = await fetchFormattedCommitInfo().catch(() => formatCommitInfo());
+  const doctorvilleState = getDoctorvilleServiceState();
   let startupMsg = `🚀 앱이 온라인 상태입니다. (${nowStr})`;
   if (commitInfo) {
     startupMsg += `\n• 커밋: ${commitInfo}`;
+  }
+  if (doctorvilleState.stopped) {
+    startupMsg +=
+      `\n🛑 닥터빌 서비스 중단 상태입니다(${doctorvilleState.shutdownDate}~).` +
+      ' 공지봇·닥터빌 작업은 실행되지 않으며, 관리자봇과 다른 기능(메디게이트/HMP/인터엠디/키메디/닥플)만 동작합니다.';
+  } else if (doctorvilleState.noticeActiveToday) {
+    startupMsg += `\n⏳ 닥터빌 서비스는 ${doctorvilleState.shutdownDate} 00:00 KST부로 중단됩니다. (D-${doctorvilleState.daysUntilShutdown})`;
   }
   logger.info(`앱 온라인 알림 전송 (커밋: ${commitInfo ?? '미확인'})`);
   utils.sendTelegram(startupMsg).catch((err) => logger.error('Failed to send startup notification:', err));
 
   // 앱 시작 시 지나간 세미나 중 미완료 상태인 세미나들을 동시 3개, 250ms 간격으로 detail API 동기화
-  refreshPastUncompletedSeminars(3, 250).catch((err) =>
-    logger.error('Startup refreshPastUncompletedSeminars failed:', err),
-  );
+  if (doctorvilleState.stopped) {
+    logger.warn('[sunset] 닥터빌 서비스 중단 상태: 시작 시 세미나 동기화를 생략합니다.');
+  } else {
+    refreshPastUncompletedSeminars(3, 250).catch((err) =>
+      logger.error('Startup refreshPastUncompletedSeminars failed:', err),
+    );
+  }
 
   checkAndResumeTasks();
   runTask(syncSeminarsTask).catch((err) => logger.error('Startup sync_seminars check failed:', err));

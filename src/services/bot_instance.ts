@@ -1,4 +1,5 @@
 import type { Telegraf, Context } from 'telegraf';
+import { buildSunsetBlockedMessage, isDoctorvilleServiceStopped } from '../core/sunset';
 
 type BotName = 'admin' | 'notice';
 
@@ -39,6 +40,11 @@ function setBot(name: BotName, instance: Telegraf | null): void {
     if (instance && typeof instance.command === 'function') {
       const advancedSeminarsHandler = async (ctx: Context) => {
         try {
+          // setBot 단계에서 먼저 등록되는 명령이므로, 닥터빌 중단 이후 차단은 여기서도 검사한다.
+          if (isDoctorvilleServiceStopped()) {
+            await ctx.reply(buildSunsetBlockedMessage('check_advanced_seminars'));
+            return;
+          }
           if (name === 'notice' && ctx.from?.id && !checkNoticeCooldown(ctx.from.id)) {
             await ctx.reply('⏳ 요청이 너무 빠릅니다. 2초 후 다시 시도해주세요.');
             return;
@@ -58,6 +64,10 @@ function setBot(name: BotName, instance: Telegraf | null): void {
       if (name === 'notice') {
         instance.command('today_links', async (ctx: Context) => {
           try {
+            if (isDoctorvilleServiceStopped()) {
+              await ctx.reply(buildSunsetBlockedMessage('today_links'));
+              return;
+            }
             if (ctx.from?.id && !checkNoticeCooldown(ctx.from.id)) {
               await ctx.reply('⏳ 요청이 너무 빠릅니다. 2초 후 다시 시도해주세요.');
               return;

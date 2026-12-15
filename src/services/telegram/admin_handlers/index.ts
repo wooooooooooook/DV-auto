@@ -2,6 +2,12 @@ import { Telegraf } from 'telegraf';
 import * as logger from '../../logger';
 import { replyWithSplit } from '../../../modules/utils';
 import { isAuthorizedAdmin } from '../auth';
+import {
+  buildSunsetBlockedMessage,
+  isDoctorvilleAdminCommand,
+  isDoctorvilleServiceStopped,
+  parseBotCommand,
+} from '../../../core/sunset';
 import { createSeminarDetailHandler } from '../seminar_detail_handler';
 import { createSeminarDeleteHandler } from '../seminar_delete_handler';
 import { createSeminarPointHandler } from '../seminar_point_handler';
@@ -25,6 +31,19 @@ export function setupAdminBotMiddleware(adminBot: Telegraf): void {
       await replyWithSplit(ctx, '⛔ 접근 권한이 없습니다.').catch(() => {});
       return;
     }
+
+    // 닥터빌 서비스 중단(2026-12-23 KST) 이후에는 닥터빌 관련 명령만 안내로 대체하고,
+    // 비-닥터빌 명령(메디게이트/HMP/인터엠디/키메디/닥플, /status, /log 등)은 그대로 처리한다.
+    if (isDoctorvilleServiceStopped()) {
+      const text = ctx.message && 'text' in ctx.message ? ctx.message.text : undefined;
+      const command = parseBotCommand(text);
+      if (command && isDoctorvilleAdminCommand(command)) {
+        logger.warn(`[sunset] 중단된 닥터빌 명령 차단: /${command} (from: ${ctx.from?.username || ctx.from?.id})`);
+        await replyWithSplit(ctx, buildSunsetBlockedMessage(command)).catch(() => {});
+        return;
+      }
+    }
+
     return next();
   });
 
