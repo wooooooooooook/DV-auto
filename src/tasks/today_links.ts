@@ -437,15 +437,16 @@ function formatTodayLinksBroadcast(input: TodayLinksFormatInput): TodayLinksForm
 
   const dateHeader = getSeoulKoreanDate(targetDate);
   let message = '';
+
+  // 2026-12-23 운영 중단 예고 (12/22 발송분까지) — 메시지 맨 위 최상단에 노출
+  if (input.includeSunsetNotice) {
+    message += `${buildSunsetNoticeBlock()}\n\n`;
+  }
+
   if (isCustomDate && targetDate) {
     message += `📅 <b>[${escapeHtml(targetDate)} 링크 및 세미나]</b>\n\n`;
   } else {
     message += `📅 <b>[${dateHeader} 오늘의 링크]</b>\n\n`;
-  }
-
-  // 2026-12-23 운영 중단 예고 (12/22 발송분까지 포함)
-  if (input.includeSunsetNotice) {
-    message += `${buildSunsetNoticeBlock()}\n\n`;
   }
 
   message += '✨ <b>출석체크:</b> https://m.doctorville.co.kr/mypage/attendance\n\n';

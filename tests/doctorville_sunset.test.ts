@@ -166,7 +166,12 @@ describe('닥터빌 서비스 종료(선셋) 정책 테스트', () => {
       const withNotice = formatTodayLinksBroadcast({ ...base, includeSunsetNotice: true });
       assert.ok(withNotice.message.includes('봇 운영 종료 안내'), '공지 블록이 포함되어야 함');
       assert.ok(withNotice.message.includes(DOCTORVILLE_TERMS_NOTICE_URL));
-      // 공지는 헤더 바로 다음에 위치한다.
+      // 공지는 메시지 맨 위 최상단(날짜 헤더보다 앞)에 위치한다.
+      assert.ok(withNotice.message.startsWith('<blockquote>🛑'), '공지가 메시지 맨 위에 있어야 함');
+      assert.ok(
+        withNotice.message.indexOf('봇 운영 종료 안내') < withNotice.message.indexOf('📅'),
+        '공지가 날짜 헤더보다 앞에 있어야 함',
+      );
       assert.ok(
         withNotice.message.indexOf('봇 운영 종료 안내') < withNotice.message.indexOf('출석체크'),
         '공지가 출석체크보다 앞에 있어야 함',
@@ -174,6 +179,7 @@ describe('닥터빌 서비스 종료(선셋) 정책 테스트', () => {
 
       const withoutNotice = formatTodayLinksBroadcast(base);
       assert.ok(!withoutNotice.message.includes('봇 운영 종료 안내'), '공지가 없어야 함');
+      assert.ok(withoutNotice.message.startsWith('📅'), '공지가 없으면 날짜 헤더가 맨 위여야 함');
     });
 
     it('2026-12-22 실행분에는 공지가 포함되고 2026-12-23 실행분에는 포함되지 않는다', async () => {
