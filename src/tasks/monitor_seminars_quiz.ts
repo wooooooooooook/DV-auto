@@ -328,6 +328,11 @@ export async function handleSeminarEndAndQuiz(
   quizAbsent: boolean;
   /** 브라우저에서 실제로 읽어낸 설문 문항 수 (0이면 조회 실패로 구분) */
   surveyQuestionCnt: number;
+  /**
+   * 설문참여 버튼이 없어 설문 자체가 제공되지 않은 세미나(미신청·정원초과·설문 미오픈)로 판정됨.
+   * 이 경우 "퀴즈없이 설문만" 상태로 등록하지 않는다.
+   */
+  surveyUnavailable?: boolean;
   isSuspectedAdvancedSurvey?: boolean;
   suspectedAdvancedType?: SuspectedAdvancedType;
 }> {
@@ -348,6 +353,7 @@ export async function handleSeminarEndAndQuiz(
   let parsedSurveyQuestionCnt = 0;
   let isSuspectedAdvancedSurveyResult: boolean | undefined = undefined;
   let suspectedAdvancedTypeResult: SuspectedAdvancedType | undefined = undefined;
+  let surveyUnavailableResult = false;
 
   try {
     await ensureLoggedIn({ page: surveyPage, context });
@@ -456,13 +462,17 @@ export async function handleSeminarEndAndQuiz(
       }
     } else {
       console.log(`[monitor_seminars] "설문참여" 버튼을 찾지 못함 (${seminar.seminarId})`);
-      // 버튼이 없어도 현재 페이지에서 퀴즈 찾기 시도
+      // 버튼이 없으면 세미나 상세 페이지에서 처리하는 것이다. 상세 페이지 소개문에는 심화설문 안내 상용구가
+      // 들어 있어 심화설문으로 오인되므로, 설문 페이지가 아님을 알려 판정·제출을 건너뛰게 한다.
       const quizResult = await processSeminarQuiz(
         quizPage,
         seminar.seminarId ?? undefined,
         seminar.isAdvancedSurvey,
         seminar.isSuspectedAdvancedSurvey,
+        undefined,
+        { isSurveyFormPage: false },
       );
+      surveyUnavailableResult = Boolean(quizResult.surveyUnavailable);
       if (quizResult.success && quizResult.hasQuizResult) {
         quizResultMessage = quizResult.message;
       }
@@ -503,6 +513,7 @@ export async function handleSeminarEndAndQuiz(
     foundSurveyButton,
     quizAbsent,
     surveyQuestionCnt: parsedSurveyQuestionCnt,
+    surveyUnavailable: surveyUnavailableResult,
     isSuspectedAdvancedSurvey: isSuspectedAdvancedSurveyResult,
     suspectedAdvancedType: suspectedAdvancedTypeResult,
   };

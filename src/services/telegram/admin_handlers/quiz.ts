@@ -22,6 +22,14 @@ import {
   commitAndPushIfChanged,
   extractSeminarInfoFromText,
 } from '../quiz_cheatsheet';
+import {
+  buildSurveyAnswerGuide,
+  formatSurveyQuestionList,
+  getStoredSurveyQuestions,
+  parseSurveyAnswerArgs,
+  registerSurveyAnswersToCheatsheet,
+  resolveSurveyAnswerEntries,
+} from '../../survey_answer_registry';
 
 export async function executeRunSeminarQuiz(ctx: Context, seminarId: string, isAdvancedSurvey = false): Promise<void> {
   const task = taskRegistry.getByName('run_seminar_quiz');
@@ -137,6 +145,107 @@ export function setupQuizCommands(adminBot: Telegraf): void {
       logger.error('/set_seminar_quiz 처리 중 오류 발생', error);
       await replyWithSplit(ctx, `❌ 퀴즈 정답 등록/수정 실패: ${message}`);
     }
+  });
+
+  // /set_survey_answer <seminarId> [문항:보기 ...] — 퀴즈 없이 설문만인 세미나의 설문 정답(보기) 등록
+  adminBot.command('set_survey_answer', async (ctx) => {
+    logger.info('User requested set_survey_answer', { from: ctx.from?.username });
+    const messageText = ctx.message?.text || '';
+    const content = messageText.replace(/^\/set_survey_answer(@\w+)?\s*/, '').trim();
+
+    if (!content) {
+      return replyWithSplit(
+        ctx,
+        '사용법: /set_survey_answer <seminarId> [문항:보기 ...]\n' +
+          '예) /set_survey_answer 6045 2          (문항이 1개일 때)\n' +
+          '    /set_survey_answer 6045 1:2 2:1     (문항이 여러 개일 때)',
+      );
+    }
+
+    const firstSpaceIdx = content.search(/\s/);
+    const seminarId = (firstSpaceIdx === -1 ? content : content.slice(0, firstSpaceIdx)).trim();
+    const rawPicks = firstSpaceIdx === -1 ? '' : content.slice(firstSpaceIdx + 1).trim();
+
+    const snapshot = getStoredSurveyQuestions(seminarId);
+    if (!snapshot || snapshot.questions.length === 0) {
+      return replyWithSplit(
+        ctx,
+        `⚠️ 세미나(${seminarId})의 저장된 설문 문항이 없습니다.\n` +
+          '퀴즈 없이 설문만인 세미나를 한 번 처리하면 문항/보기가 저장됩니다.\n' +
+          `예) /run_seminar_quiz ${seminarId}`,
+      );
+    }
+
+    if (!rawPicks) {
+      const usage =
+        snapshot.questions.length === 1
+          ? `/set_survey_answer ${seminarId} <보기번호>`
+          : `/set_survey_answer ${seminarId} <문항:보기 ...>  예) 1:2 2:1`;
+      return replyWithSplit(
+        ctx,
+        `📝 세미나(${seminarId}) 설문 문항\n\n${formatSurveyQuestionList(snapshot.questions)}\n\n→ 정답 등록: ${usage}`,
+      );
+    }
+
+    const input = parseSurveyAnswerArgs(rawPicks);
+    const resolved = resolveSurveyAnswerEntries(snapshot.questions, input);
+    if (!resolved.success) {
+      return replyWithSplit(ctx, `❌ 설문 정답을 해석하지 못했습니다: ${resolved.message}`);
+    }
+
+    try {
+      const { registered, gitNotice } = await registerSurveyAnswersToCheatsheet(resolved.entries);
+      const answerDigits = resolved.entries.map((e) => e.optionIndex).join('');
+      const displayText = `[설문] 정답 ${answerDigits}`;
+      const boardRes = await setSeminarQuizAnswer(seminarId, displayText).catch((err) => {
+        logger.warn(`/set_survey_answer 공지방 반영 실패 (${seminarId})`, err);
+        return null;
+      });
+
+      const lines = [
+        `✅ 세미나(${seminarId}) 설문 정답 등록 완료`,
+        '',
+        ...registered,
+        '',
+        `공지 표시: ${displayText}`,
+        boardRes && boardRes.isLiveUpdated
+          ? '• 모니터링 중인 현황판에 반영됨'
+          : '• 공지방 메시지 반영 결과: ' + (boardRes?.message ?? '확인 필요'),
+        '• 같은 문항이 다시 나오면 이 보기로 자동 선택됩니다.',
+      ];
+      await replyWithSplit(ctx, `${lines.join('\n')}${gitNotice}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger.error('/set_survey_answer 처리 중 오류 발생', error);
+      await replyWithSplit(ctx, `❌ 설문 정답 등록 실패: ${message}`);
+    }
+  });
+
+  // /survey_questions <seminarId> — 저장된 설문 문항/보기 확인
+  adminBot.command('survey_questions', async (ctx) => {
+    const messageText = ctx.message?.text || '';
+    const seminarId = messageText.replace(/^\/survey_questions(@\w+)?\s*/, '').trim();
+
+    if (!seminarId) {
+      return replyWithSplit(ctx, '사용법: /survey_questions <seminarId>');
+    }
+
+    const snapshot = getStoredSurveyQuestions(seminarId);
+    if (!snapshot || snapshot.questions.length === 0) {
+      return replyWithSplit(
+        ctx,
+        `⚠️ 세미나(${seminarId})의 저장된 설문 문항이 없습니다.\n` +
+          '퀴즈 없이 설문만인 세미나를 처리하면 문항/보기가 저장됩니다.',
+      );
+    }
+
+    await replyWithSplit(
+      ctx,
+      `📝 세미나(${seminarId}) 설문 문항 (저장: ${snapshot.savedAt})\n\n${formatSurveyQuestionList(
+        snapshot.questions,
+        20,
+      )}${buildSurveyAnswerGuide(seminarId, snapshot.questions)}`,
+    );
   });
 
   adminBot.command('add_seminar_answer_batch', async (ctx) => {

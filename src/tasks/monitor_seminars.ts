@@ -519,7 +519,12 @@ export async function setupMonitoredSeminarItem(
           },
           targetUrl,
         );
-        completeSeminarQuizAnalysis(info, res.message, res.quizAbsent);
+        completeSeminarQuizAnalysis(info, res.message, res.quizAbsent && !res.surveyUnavailable);
+        if (res.surveyUnavailable) {
+          console.log(
+            `[${periodName}] 세미나(${seminarId})는 설문참여 버튼이 없어 설문 미제공으로 처리했습니다 (미신청/정원초과/설문 미오픈)`,
+          );
+        }
         if (res.isSuspectedAdvancedSurvey !== undefined) {
           info.isSuspectedAdvancedSurvey = res.isSuspectedAdvancedSurvey;
           info.suspectedAdvancedType = res.isSuspectedAdvancedSurvey ? res.suspectedAdvancedType : undefined;
@@ -934,9 +939,14 @@ async function monitorSeminars(
               item.url,
             );
             browserQuizMessage = res.message;
-            browserQuizAbsent = res.quizAbsent;
+            browserQuizAbsent = res.quizAbsent && !res.surveyUnavailable;
             browserSuspectedAdvancedSurvey = res.isSuspectedAdvancedSurvey;
             browserSuspectedAdvancedType = res.suspectedAdvancedType;
+            if (res.surveyUnavailable) {
+              console.log(
+                `[${periodName}] 세미나(${item.seminarId})는 설문참여 버튼이 없어 설문 미제공으로 처리했습니다 (미신청/정원초과/설문 미오픈)`,
+              );
+            }
           });
         } catch (quizErr) {
           completeSeminarQuizAnalysis(item, null);
