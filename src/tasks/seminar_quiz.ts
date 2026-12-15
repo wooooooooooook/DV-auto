@@ -4,6 +4,7 @@ import type { Page } from 'playwright';
 import { sendTelegram } from '../modules/utils';
 import { enqueueLlmJob } from '../services/llm_queue';
 import type { SuspectedAdvancedType } from '../services/seminar_repository';
+import type { StoredSurveyQuestion } from '../services/survey_answer_registry';
 
 const CHEATSHEET_PATH = path.join(process.cwd(), 'data/seminar_quiz_cheatsheet.json');
 
@@ -25,6 +26,15 @@ export interface SurveyQuestion extends QuizQuestion {
   inputType: 'radio' | 'checkbox' | 'text';
   /** 문항 번호 (data-question-number) */
   questionNumber: number;
+}
+
+export interface SeminarQuizOptions {
+  /**
+   * 설문참여 버튼을 찾아 실제 설문 페이지에서 처리 중인지 여부.
+   * false면 세미나 상세 페이지에서 처리 중이라는 뜻이므로(미신청·정원초과·설문 미오픈 등)
+   * 상세 페이지 소개문으로 심화설문을 의심하거나 설문을 제출하지 않습니다.
+   */
+  isSurveyFormPage?: boolean;
 }
 
 export interface QuizResult {
@@ -918,6 +928,11 @@ type SeminarQuizResult = {
    * 0이면 설문을 읽지 못한 조회 실패이므로 "퀴즈없이 설문만" 판정에 쓰지 않습니다.
    */
   surveyQuestionCnt: number;
+  /**
+   * 설문참여 버튼이 없어 설문 자체가 제공되지 않은 세미나(미신청·정원초과·설문 미오픈)로 판정된 경우.
+   * 이 경우 "퀴즈없이 설문만" 상태로 등록하지 않습니다.
+   */
+  surveyUnavailable?: boolean;
 };
 
 /**
@@ -935,8 +950,11 @@ async function processSeminarQuiz(
   isAdvancedSurvey?: boolean,
   isSuspectedAdvancedSurvey?: boolean,
   injectedCheatsheet?: Cheatsheet,
+  options?: SeminarQuizOptions,
 ): Promise<SeminarQuizResult> {
   const seminarName = seminarId;
+  // 설문참여 버튼을 못 찾아 세미나 상세 페이지에서 처리하는 경우 false가 됩니다.
+  const isSurveyFormPage = options?.isSurveyFormPage !== false;
   try {
     await page.waitForLoadState('domcontentloaded', { timeout: 10000 }).catch(() => {});
     // JS(React) 렌더링 완료 대기
@@ -1039,7 +1057,8 @@ async function processSeminarQuiz(
       );
 
       // 심화설문 안내 문구 감지 (페이지 전체 텍스트에서 포인트 지급, 최소 글자수 등 확인)
-      if (!suspectedAdvancedSurvey && !effectiveIsAdvancedSurvey) {
+      // 설문 페이지가 아닌 세미나 상세 페이지에서는 소개문의 상용구가 잡히므로 판정하지 않습니다.
+      if (isSurveyFormPage && !suspectedAdvancedSurvey && !effectiveIsAdvancedSurvey) {
         const rawBody = await page
           .evaluate(() => (typeof document !== 'undefined' ? document.body?.innerText : ''))
           .catch(() => '');
@@ -1086,7 +1105,7 @@ async function processSeminarQuiz(
       lastPageQuestionCount = pageQuestions.length;
       lastPageQuestions = pageQuestions;
 
-      if (!suspectedAdvancedSurvey && !effectiveIsAdvancedSurvey) {
+      if (isSurveyFormPage && !suspectedAdvancedSurvey && !effectiveIsAdvancedSurvey) {
         const hasNoticeInParsedQ = pageQuestions.some((q) => containsAdvancedSurveyNotice(q.questionText));
         if (hasNoticeInParsedQ) {
           console.log(`[seminar_quiz] 문항 지문에서 심화설문 안내 문구 감지 -> suspectedAdvancedSurvey 활성화`);
@@ -1128,6 +1147,18 @@ async function processSeminarQuiz(
             } else {
               _hasUnknown = true;
             }
+          }
+        } else if (q.options.length > 0 && q.inputType !== 'checkbox') {
+          // 일반 설문(비퀴즈) 문항: 등록된 설문 정답이 있으면 그 보기를 우선 선택한다.
+          // 퀴즈 없이 설문만 있는 세미나도 /set_survey_answer 로 정답(보기)를 등록해 둘 수 있다.
+          const surveyMatch = resolveBestKeywordMatch(q.questionText, q.options, cheatsheet);
+          if (surveyMatch) {
+            matchedKeyword = surveyMatch.keyword;
+            selectedIndex = surveyMatch.option.index;
+            selectedText = surveyMatch.option.text;
+            console.log(
+              `[seminar_quiz] Q${qNum} 일반 설문 문항 설문정답 매칭: "${surveyMatch.keyword}" -> ${surveyMatch.option.index}. ${surveyMatch.option.text}`,
+            );
           }
         }
 
@@ -1183,10 +1214,11 @@ async function processSeminarQuiz(
               console.log(`[seminar_quiz] Q${qNum} 체크박스 1번째 체크`);
             }
           } else {
-            const minIndex = findMinimalBranchOptionIndex(q.options);
-            const clicked = await clickOptionByIndex(page, area, minIndex, qNum);
+            // 등록된 설문 정답이 있으면 그 보기, 없으면 분기 최소화 인덱스 선택 ("아니오", "해당없음" 우선)
+            const targetIndex = selectedIndex ?? findMinimalBranchOptionIndex(q.options);
+            const clicked = await clickOptionByIndex(page, area, targetIndex, qNum);
             if (!clicked) {
-              console.warn(`[seminar_quiz] Q${qNum} 일반 문항 선택 실패 (index=${minIndex})`);
+              console.warn(`[seminar_quiz] Q${qNum} 일반 문항 선택 실패 (index=${targetIndex})`);
             }
           }
         }
@@ -1439,6 +1471,13 @@ async function processSeminarQuiz(
       }
     }
 
+    // 4) 설문참여 버튼이 없어 세미나 상세 페이지에서 처리한 경우(미신청·정원초과·설문 미오픈):
+    // 설문 자체가 제공되지 않았으므로 상세 페이지 소개문의 안내 상용구로 붙은 심화설문 의심은 해제한다.
+    if (suspectedAdvancedSurvey && !effectiveIsAdvancedSurvey && !isSurveyFormPage) {
+      console.log(`[seminar_quiz] 설문 페이지가 아닌(설문참여 버튼 없음) 세미나이므로 suspectedAdvancedSurvey 해제`);
+      suspectedAdvancedSurvey = false;
+    }
+
     let suspectedAdvancedType: SuspectedAdvancedType | undefined = undefined;
     if (isAdvancedWithZeroSubjective) {
       suspectedAdvancedType = 'advanced_without_subjective';
@@ -1449,6 +1488,36 @@ async function processSeminarQuiz(
     // 퀴즈 없이 설문만 있는 일반 세미나(심화설문/심화설문 의심 아님) 판정
     const isQuizAbsentGeneralSurvey =
       channelResults.length === 0 && !effectiveIsAdvancedSurvey && !suspectedAdvancedSurvey;
+
+    // 퀴즈 없이 설문만인 세미나: 파싱한 설문 문항/보기를 저장해 두고,
+    // 관리자가 /set_survey_answer <seminarId> <문항:보기 ...> 로 정답(보기)을 등록할 수 있게 한다.
+    let storedSurveyQuestions: StoredSurveyQuestion[] = [];
+    if (isQuizAbsentGeneralSurvey && seminarId && allParsedQuestions.length > 0) {
+      try {
+        const { saveSurveyQuestions, getStoredSurveyQuestions } = await import('../services/survey_answer_registry');
+        saveSurveyQuestions(seminarId, allParsedQuestions);
+        storedSurveyQuestions = getStoredSurveyQuestions(seminarId)?.questions ?? [];
+      } catch (err) {
+        console.warn('[seminar_quiz] 설문 문항 저장 실패:', err);
+      }
+    }
+
+    // 설문참여 버튼이 없어 세미나 상세 페이지에서 처리한 경우: 이 세미나에는 내 계정으로 열 수 있는 설문이
+    // 제공되지 않았으므로(미신청·정원초과·설문 미오픈) 제출을 시도하지 않고 "설문 미제공"으로 종료한다.
+    // (문항을 하나도 읽지 못한 경우보다 먼저 판정해, 조회 실패 문구 대신 정확한 사유를 남긴다)
+    if (!isSurveyFormPage && channelResults.length === 0) {
+      console.log(
+        `[seminar_quiz] 설문참여 버튼이 없어 설문이 제공되지 않은 세미나로 판정 (${seminarName ?? 'unknown'})`,
+      );
+      return {
+        success: true,
+        hasQuizResult: false,
+        message: '설문 미제공 (미신청·정원초과·설문 미오픈)',
+        isSuspectedAdvancedSurvey: false,
+        surveyQuestionCnt: accumulatedQuestions.length,
+        surveyUnavailable: true,
+      };
+    }
 
     // 설문 문항을 실제로 하나도 읽지 못한 경우(미신청·이미 제출·로딩 실패 등)에만
     // 제출하지 않고 알림 후 종료한다.
@@ -1675,8 +1744,18 @@ async function processSeminarQuiz(
       await page.screenshot({ path: submitShotPath, fullPage: true }).catch(() => {});
       const submitStatus = navigatedToOutro ? '✅ 설문 제출 완료' : '⚠️ 설문 제출 결과 불확실';
       const seminarPageUrl = seminarId ? `https://m.doctorville.co.kr/cme/seminar/${seminarId}` : initialUrl;
+      // 퀴즈 없이 설문만인 세미나는 설문 정답(보기)을 등록할 수 있도록 문항/보기와 명령 사용법을 함께 안내한다
+      let surveyGuide = '';
+      if (isQuizAbsentGeneralSurvey) {
+        try {
+          const { buildSurveyAnswerGuide } = await import('../services/survey_answer_registry');
+          surveyGuide = buildSurveyAnswerGuide(seminarId, storedSurveyQuestions);
+        } catch (_guideErr) {
+          surveyGuide = '';
+        }
+      }
       await sendTelegram(
-        `📋 ${submitStatus}\n${resultMessage}\n\n🔗 세미나 URL: ${seminarPageUrl}`,
+        `📋 ${submitStatus}\n${resultMessage}\n\n🔗 세미나 URL: ${seminarPageUrl}${surveyGuide}`,
         submitShotPath,
       ).catch(() => {});
     } catch (_ssErr) {

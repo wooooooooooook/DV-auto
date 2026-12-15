@@ -392,6 +392,8 @@ export function setupSystemCommands(adminBot: Telegraf): void {
 📚 세미나 & 퀴즈 족보:
 - /run_seminar_quiz <seminarId> [advanced]: 특정 세미나의 설문 퀴즈를 수동 실행합니다. (advanced: 심화설문)
 - /set_seminar_quiz <seminarId> <정답>: 공지방 세미나 항목의 퀴즈 정답을 수동으로 등록/수정합니다.
+- /set_survey_answer <seminarId> [문항:보기 ...]: 퀴즈 없이 설문만인 세미나의 설문 정답(보기)를 등록합니다. (문항이 1개면 보기번호만)
+- /survey_questions <seminarId>: 저장된 설문 문항/보기를 확인합니다.
 - /add_seminar_answer_batch: 알림 내용을 복사하여 일괄 등록 (마지막 줄에 정답번호 포함)
 - /list_seminar_quiz: 등록된 족보 목록
 - /delete_seminar_quiz <키워드>: 족보 삭제
