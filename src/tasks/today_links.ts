@@ -1,5 +1,6 @@
 import type { PlaywrightRunArgs } from '../types';
 import { formatSeminarDisplayName, getSeoulKoreanDate } from '../modules/utils';
+import { buildSunsetNoticeBlock, shouldIncludeSunsetNotice } from '../core/sunset';
 import * as storage from '../services/storage';
 import * as seminarRepo from '../services/seminar_repository';
 import { TODAY_QUIZ_INFO_KEY, type CachedTodayQuizInfo } from './today_quiz';
@@ -411,6 +412,11 @@ export type TodayLinksFormatInput = {
   activeSurveys?: ActiveSurveyItem[] | null;
   targetDate?: string;
   isCustomDate?: boolean;
+  /**
+   * 닥터빌 운영 종료 예고 공지를 포함할지 여부.
+   * (2026-12-15 ~ 2026-12-22 KST 발송분에만 true)
+   */
+  includeSunsetNotice?: boolean;
 };
 
 export type TodayLinksFormattedResult = {
@@ -435,6 +441,11 @@ function formatTodayLinksBroadcast(input: TodayLinksFormatInput): TodayLinksForm
     message += `📅 <b>[${escapeHtml(targetDate)} 링크 및 세미나]</b>\n\n`;
   } else {
     message += `📅 <b>[${dateHeader} 오늘의 링크]</b>\n\n`;
+  }
+
+  // 2026-12-23 운영 중단 예고 (12/22 발송분까지 포함)
+  if (input.includeSunsetNotice) {
+    message += `${buildSunsetNoticeBlock()}\n\n`;
   }
 
   message += '✨ <b>출석체크:</b> https://m.doctorville.co.kr/mypage/attendance\n\n';
@@ -557,6 +568,7 @@ async function run({ page, args }: Partial<PlaywrightRunArgs> = {}, taskOptions?
       activeSurveys,
       targetDate: isCustomDate ? `${isoDate} (${todayString})` : undefined,
       isCustomDate,
+      includeSunsetNotice: shouldIncludeSunsetNotice(isoDate),
     });
 
     const newSeminarIds = storedNewSeminars.map((item) => item.seminarId).filter((id): id is string => Boolean(id));

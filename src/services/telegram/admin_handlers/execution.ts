@@ -6,6 +6,7 @@ import * as runner from '../../../core/runner';
 import * as taskRegistry from '../../../core/taskRegistry';
 import { replyWithSplit } from '../../../modules/utils';
 import { sendOrUpdateTodayLinksNotification } from '../../broadcast_today_links';
+import { buildSunsetBlockedMessage } from '../../../core/sunset';
 
 export const todayLinks = async (ctx: Context) => {
   logger.info('User requested to run today_links now', { from: ctx.from?.username });
@@ -108,6 +109,13 @@ export function setupExecutionCommands(adminBot: Telegraf): void {
       runner
         .runTask(task)
         .then(async (result) => {
+          if (result && (result as { sunsetBlocked?: boolean }).sunsetBlocked) {
+            // 닥터빌 중단 이후에는 채널 공지를 시도하지 않고 안내만 반환한다.
+            const blockedMessage =
+              (result as { message?: string }).message || buildSunsetBlockedMessage('broadcast_today_links');
+            await replyWithSplit(ctx, blockedMessage);
+            return;
+          }
           if (result && (result as { message?: string }).message) {
             const broadcastRes = await sendOrUpdateTodayLinksNotification(
               (result as { message: string }).message,

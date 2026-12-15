@@ -11,8 +11,20 @@ import { isPortainerConfigured, triggerPortainerStackRedeploy } from '../../port
 import { runShellCommand, runShellCommandWithAllowedExitCodes } from '../quiz_cheatsheet';
 import { requestHermesAiSurveyAnswer, HERMES_API_BASE_URL, HERMES_DEFAULT_MODEL } from '../../../tasks/seminar_quiz';
 import { enqueueLlmJob } from '../../../services/llm_queue';
+import { buildServiceStatusMessage } from '../../../core/service_status';
 
 export function setupSystemCommands(adminBot: Telegraf): void {
+  // 헬스체크: 닥터빌 중단 여부와 무관하게 항상 동작해야 한다.
+  adminBot.command('status', async (ctx) => {
+    try {
+      await replyWithSplit(ctx, buildServiceStatusMessage());
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      logger.error('status command failed', e);
+      await replyWithSplit(ctx, `상태 조회 실패: ${message}`);
+    }
+  });
+
   adminBot.command('schedules', (ctx) => {
     const tasks = scheduler.getScheduledTasks();
     if (tasks.length === 0) {
@@ -415,6 +427,7 @@ export function setupSystemCommands(adminBot: Telegraf): void {
 - /channel_messages [날짜]: 공지방 전송 메시지 ID 목록 조회 (기본: 오늘)
 
 ⚙️ 시스템 & 관리:
+- /status: 봇 상태(업타임·닥터빌 중단 여부·스케줄 수) 확인
 - /test_llm [프롬프트]: Hermes LLM 연결 및 질의 테스트 (/llm 으로도 실행 가능)
 - /schedules: 스케줄된 작업 목록을 확인합니다.
 - /log [수량]: 최근 로그를 가져옵니다. (기본값: 20, 도커에서는 인메모리 로그)

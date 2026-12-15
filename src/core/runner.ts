@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import * as storage from '../services/storage';
 import * as logger from '../services/logger';
 import * as utils from '../modules/utils';
+import { buildSunsetBlockedMessage, isDoctorvilleServiceStopped, isDoctorvilleTask } from './sunset';
 import type { Task, TaskContext, TaskResult, TaskLockData } from '../types';
 
 export const DEFAULT_LOCK_TTL_MS = 130 * 1000; // 2분 10초
@@ -58,6 +59,14 @@ function releaseLock(name: string, token?: string): boolean {
 
 async function runTask(task: Task, ctx: TaskContext = {}): Promise<TaskResult | boolean | string | void> {
   const name = task && task.name ? task.name : task && typeof task.run === 'function' ? '(unnamed)' : 'unknown';
+
+  // 닥터빌 서비스 중단일(2026-12-23 KST) 이후에는 스케줄러/수동 실행/autoResume 어느 경로로도
+  // 닥터빌 태스크를 실행하지 않는다. (관리자봇·비-닥터빌 태스크는 그대로 동작)
+  if (isDoctorvilleTask(name) && isDoctorvilleServiceStopped()) {
+    logger.warn(`[sunset] 닥터빌 서비스가 중단되어 태스크 '${name}' 실행을 건너뜁니다.`);
+    return { success: false, sunsetBlocked: true, message: buildSunsetBlockedMessage(name) } as TaskResult;
+  }
+
   logger.info('runTask start', name);
   const lockToken = acquireLock(name, task.lockTtlMs || DEFAULT_LOCK_TTL_MS);
   if (!lockToken) {
