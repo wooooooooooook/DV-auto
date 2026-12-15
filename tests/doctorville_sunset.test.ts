@@ -154,7 +154,6 @@ describe('닥터빌 서비스 종료(선셋) 정책 테스트', () => {
       assert.ok(block.includes('12월 23일부로 운영을 중단'), '운영 중단 문구 누락');
       assert.ok(block.includes('공지 채널 운영 중단'), '채널 운영 중단 안내 누락');
       assert.ok(block.includes('@DV_notice_bot'), '개별 알림봇 안내 누락');
-      assert.ok(block.includes('닥터빌 관련 기능'), '닥터빌 기능 중단 안내 누락');
     });
 
     it('includeSunsetNotice=true 일 때만 본문에 공지가 들어간다', () => {

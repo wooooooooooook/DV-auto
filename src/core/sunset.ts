@@ -61,8 +61,6 @@ export function buildSunsetNoticeBlock(): string {
     '이에 따라 이 봇은 <b>2026년 12월 23일부로 운영을 중단</b>합니다.\n' +
     '• <b>오늘의 링크 모음은 12월 22일까지</b> 발송됩니다.\n' +
     '• 12월 23일부터 <b>공지 채널 운영 중단</b>, <b>개별 알림봇(@DV_notice_bot) 알림 중단</b>\n' +
-    '• 닥터빌 관련 기능(출석체크·세미나 신청/알림·퀴즈·포인트 확인/교환) 전면 중단\n' +
-    '• 관리자용 봇은 유지되지만 닥터빌 기능은 사용할 수 없습니다.\n' +
     `약관 변경 안내: ${DOCTORVILLE_TERMS_NOTICE_URL}</blockquote>`
   );
 }
