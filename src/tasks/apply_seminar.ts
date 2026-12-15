@@ -85,13 +85,17 @@ export function isAppliedSeminar(processState?: number): boolean {
 /**
  * 세미나가 자동 신청 대상인지 판별
  * - 이미 신청 완료 상태이거나 마감(isClosed), PROCESS_APPLY(2)가 아닌 경우 제외
- * - 비공개 세미나(hiddenYn === 'Y')인 경우: 이번에 새로 발견된 세미나가 아니면 제외
+ * - 비공개 세미나(hiddenYn === 'Y')인 경우:
+ *   · 이번에 새로 발견된 세미나 → 신청 대상
+ *   · 이미 DB에 있던 세미나 → 직전에는 신청 불가(마감·대기 등)였는데 다시 신청 가능(PROCESS_APPLY)으로
+ *     풀린 경우에만 신청 대상 (한 번 시도 후 다시 가능 상태로 남아 있으면 중복 시도하지 않음)
  */
 export function isEligibleApplyTarget(
   seminar: {
     seminarId?: string | null;
     url?: string;
     processState?: number;
+    cancelProcessState?: number;
     isClosed?: boolean;
     hiddenYn?: string;
     totalCount?: string;
@@ -100,6 +104,8 @@ export function isEligibleApplyTarget(
   options: {
     newlyAddedIds?: Set<string>;
     initialStoredIdSet?: Set<string>;
+    /** DB에 저장돼 있던 직전 processState (세미나 ID 기준) — 비공개 세미나 재오픈 판정에 사용 */
+    previousProcessStateById?: Map<string, number | undefined>;
   } = {},
 ): boolean {
   if (isLowCapacitySeminar(seminar)) return false;
@@ -112,11 +118,25 @@ export function isEligibleApplyTarget(
     const sid = seminar.seminarId || getSeminarIdFromUrl(seminar.url || '');
     if (!sid) return false;
 
-    if (options.newlyAddedIds) {
-      if (!options.newlyAddedIds.has(sid)) return false;
-    } else if (options.initialStoredIdSet) {
-      if (options.initialStoredIdSet.has(sid)) return false;
+    // 취소 가능 상태(cancelProcessState === 3)는 이미 신청이 들어간 세미나이므로 재신청하지 않는다
+    if (seminar.cancelProcessState === ProcessState.PROCESS_CANCEL) return false;
+
+    // 이번 스캔에서 처음 발견된 비공개 세미나(대상자 공개 직후) → 신청 대상
+    if (options.newlyAddedIds?.has(sid)) return true;
+
+    // 이미 DB에 있던 비공개 세미나: 대상자 제한 세미나에 무분별하게 신청하지 않도록 기본은 제외하되,
+    // 마감(정원초과)·대기 등 신청 불가 상태였다가 다시 신청 가능으로 풀리면 신청한다.
+    const previousState = options.previousProcessStateById?.get(sid);
+    if (previousState === undefined) {
+      // 직전 상태를 알 수 없으면: 저장소에 없는(신규) 세미나로 확인되면 신청, 그 외에는 기존 정책(제외)
+      if (options.initialStoredIdSet && !options.initialStoredIdSet.has(sid)) return true;
+      return false;
     }
+    // 이전에 신청했던 세미나(신청 완료·취소 포함)는 재신청하지 않는다
+    if (isAppliedSeminar(previousState)) return false;
+    // 이미 신청 가능 상태였는데 신청되지 않은 건은 중복 시도를 피한다
+    if (previousState === ProcessState.PROCESS_APPLY) return false;
+    return true;
   }
 
   return true;
@@ -453,6 +473,8 @@ export type SyncSeminarsResult = TaskResult & {
   finalSeminars?: SeminarListItem[];
   newlyAdded?: SeminarListItem[];
   hasApplyTarget?: boolean;
+  /** 동기화 이전 DB에 저장돼 있던 processState (세미나 ID 기준) — 비공개 세미나 재오픈 판정용 */
+  previousProcessStateById?: Map<string, number | undefined>;
 };
 
 /**
@@ -534,6 +556,13 @@ export async function syncSeminars(options: ApplySeminarOptions = {}): Promise<S
     normalizedCurrentSeminars = apiRes.items.map((item) => convertApiItemToSeminarListItem(item, referenceDate));
 
     let storedSeminars = getStoredSeminars(referenceDate);
+
+    // 동기화로 DB가 갱신되기 전의 상태를 보관해 둔다 (비공개 세미나가 마감→신청 가능으로 재오픈했는지 판정)
+    const previousProcessStateById = new Map<string, number | undefined>();
+    for (const s of storedSeminars) {
+      const sid = s.seminarId || getSeminarIdFromUrl(s.url);
+      if (sid) previousProcessStateById.set(sid, s.processState);
+    }
 
     // 최근 세미나 ID 불연속(Gap) 탐색으로 정원 100명 이상 비공개 세미나 발굴
     const { gapSeminars, isAuthExpired: gapAuthExpired } = await discoverMissingGapSeminars(
@@ -755,6 +784,7 @@ export async function syncSeminars(options: ApplySeminarOptions = {}): Promise<S
       isEligibleApplyTarget(s, {
         newlyAddedIds: newlyAddedIdSet,
         initialStoredIdSet: storedIdSet,
+        previousProcessStateById,
       }),
     );
 
@@ -765,6 +795,7 @@ export async function syncSeminars(options: ApplySeminarOptions = {}): Promise<S
       finalSeminars,
       newlyAdded,
       hasApplyTarget,
+      previousProcessStateById,
     };
 
     const totalSeminarsAvailable = currentSeminars.length;
@@ -816,8 +847,14 @@ export async function applySeminars(
     newlyAdded.map((s) => s.seminarId || getSeminarIdFromUrl(s.url)).filter(Boolean) as string[],
   );
 
-  // API processState 기반: 미신청 && PROCESS_APPLY && 마감 아님 && (비공개 세미나인 경우 이번에 새로 발견된 건만)
-  const applyTargets = currentSeminars.filter((s) => isEligibleApplyTarget(s, { newlyAddedIds: newlyAddedIdSet }));
+  // API processState 기반: 미신청 && PROCESS_APPLY && 마감 아님
+  // (비공개 세미나: 이번에 새로 발견된 건 + 마감/대기에서 다시 신청 가능으로 돌아온 건)
+  const applyTargets = currentSeminars.filter((s) =>
+    isEligibleApplyTarget(s, {
+      newlyAddedIds: newlyAddedIdSet,
+      previousProcessStateById: sync.previousProcessStateById,
+    }),
+  );
   const hasApplyTarget = applyTargets.length > 0;
   const totalSeminarsAvailable = currentSeminars.length;
 
