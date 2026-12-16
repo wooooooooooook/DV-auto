@@ -9,7 +9,7 @@ import {
 } from '../src/modules/telegram_splitter';
 import { replyWithSplit, stripHtmlTags } from '../src/modules/utils';
 import { formatTodayLinksBroadcast, type TodayLinksFormatInput } from '../src/tasks/today_links';
-import { describe, it } from 'vitest';
+import { afterEach, describe, it, vi } from 'vitest';
 
 // 1. Plain text 분할 테스트
 function testPlainTextSplitting() {
@@ -316,6 +316,10 @@ async function testSeminarSubscribersChunking() {
   addSeminarChangeSubscriber(1111);
   addSeminarChangeSubscriber(2222);
 
+  // 분할 전송 검증이 종료 예고 공지(2026-12-15~12-22)에 영향받지 않도록 공지 기간 밖 날짜로 고정한다.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-08-26T09:00:00+09:00'));
+
   try {
     const longChangeMessage = Array.from(
       { length: 100 },
@@ -339,6 +343,7 @@ async function testSeminarSubscribersChunking() {
   } finally {
     removeSeminarChangeSubscriber(1111);
     removeSeminarChangeSubscriber(2222);
+    vi.useRealTimers();
   }
 
   console.log('  ✓ sendSeminarChangesToSubscribers 청킹 분할 전송 검증 성공');
@@ -376,6 +381,10 @@ function testStripHtmlTags() {
 }
 
 describe('텔레그램 메시지 분할 전송(Message Splitting) 테스트', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('testPlainTextSplitting', () => {
     testPlainTextSplitting();
   });

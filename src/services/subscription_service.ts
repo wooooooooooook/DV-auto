@@ -1,5 +1,6 @@
 import { getDatabase } from './storage';
 import { getBot } from './bot_instance';
+import { appendSunsetNoticeToIndividualMessage, type SunsetNoticeParseMode } from '../core/sunset';
 import { splitTelegramMessage, TELEGRAM_SAFE_MESSAGE_LENGTH } from '../modules/telegram_splitter';
 import { sleep, formatSeminarDisplayName, escapeHtml } from '../modules/utils';
 import * as logger from './logger';
@@ -18,6 +19,15 @@ import {
 } from '../tasks/apply_seminar_notice';
 
 export { type SeminarChangeCategoryKey, ALL_SEMINAR_CHANGE_CATEGORIES, SEMINAR_CHANGE_CATEGORY_LABELS };
+
+/**
+ * 텔레그램 발송 옵션에서 parse_mode를 읽어옵니다.
+ * (종료 예고 공지가 붙어 메시지가 길어질 때 HTML 태그가 깨지지 않도록 분할에도 같이 전달)
+ */
+function getParseMode(options?: Record<string, unknown> | null): SunsetNoticeParseMode {
+  const mode = (options as { parse_mode?: unknown } | null | undefined)?.parse_mode;
+  return mode === 'HTML' || mode === 'MarkdownV2' || mode === 'Markdown' ? mode : undefined;
+}
 
 export type SubscriptionTopic =
   | 'today_links'
@@ -505,6 +515,10 @@ export async function sendToTopicSubscribers(
     return { successCount: 0, failCount: subscribers.length };
   }
 
+  // 12/22 발송분까지는 종료 예고 공지를 개별 알림에도 함께 붙인다. (이미 들어 있으면 중복 부착 안 함)
+  const parseMode = getParseMode(options);
+  const messageWithNotice = appendSunsetNoticeToIndividualMessage(message, { parseMode });
+
   let successCount = 0;
   let failCount = 0;
   const invalidChatIds: number[] = [];
@@ -512,7 +526,7 @@ export async function sendToTopicSubscribers(
   for (let idx = 0; idx < subscribers.length; idx++) {
     const chatId = subscribers[idx];
     try {
-      const chunks = splitTelegramMessage(message, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+      const chunks = splitTelegramMessage(messageWithNotice, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH, parseMode });
       for (let i = 0; i < chunks.length; i++) {
         await bot.telegram.sendMessage(chatId, chunks[i], options);
         if (i < chunks.length - 1) {
@@ -586,6 +600,7 @@ export async function sendSeminarChangesToSubscribers(
   };
 
   const hasStructuredChanges = options && (Array.isArray(options.infoChanges) || Array.isArray(options.pointChanges));
+  const defaultParseMode = getParseMode(defaultSendOptions);
 
   let successCount = 0;
   let failCount = 0;
@@ -636,7 +651,12 @@ export async function sendSeminarChangesToSubscribers(
     }
 
     try {
-      const chunks = splitTelegramMessage(targetMessage, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+      // 12/22 발송분까지 종료 예고 공지를 개별 알림 맨 아래에 함께 붙인다.
+      const finalMessage = appendSunsetNoticeToIndividualMessage(targetMessage, { parseMode: defaultParseMode });
+      const chunks = splitTelegramMessage(finalMessage, {
+        maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH,
+        parseMode: defaultParseMode,
+      });
       for (let i = 0; i < chunks.length; i++) {
         await bot.telegram.sendMessage(chatId, chunks[i], defaultSendOptions);
         if (i < chunks.length - 1) {
@@ -745,13 +765,28 @@ export async function sendNewSeminarToSubscribers(
       continue;
     }
 
+    // 한 구독자에게 여러 세미나가 알려지면 종료 예고 공지는 첫 메시지에만 붙인다.
+    let sunsetNoticeAttached = false;
+
     try {
       for (const seminar of matchedSeminars) {
         const messageContent = buildSingleMessageFn
           ? buildSingleMessageFn(seminar)
           : buildSingleNewSeminarMessage(seminar);
 
-        const chunks = splitTelegramMessage(messageContent.text, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+        const messageText = sunsetNoticeAttached
+          ? messageContent.text
+          : appendSunsetNoticeToIndividualMessage(messageContent.text, {
+              parseMode: getParseMode(messageContent.options),
+            });
+        if (messageText !== messageContent.text) {
+          sunsetNoticeAttached = true;
+        }
+
+        const chunks = splitTelegramMessage(messageText, {
+          maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH,
+          parseMode: getParseMode(messageContent.options),
+        });
         for (let i = 0; i < chunks.length; i++) {
           await bot.telegram.sendMessage(chatId, chunks[i], messageContent.options);
           if (i < chunks.length - 1) {
@@ -840,10 +875,16 @@ export async function sendUrgentSeminarsToSubscribers(
   let failCount = 0;
   const invalidChatIds: number[] = [];
 
+  // 12/22 발송분까지 종료 예고 공지를 마감 임박 알림 맨 아래에 붙인다.
+  const messageTextWithNotice = appendSunsetNoticeToIndividualMessage(messageText, { parseMode: 'HTML' });
+
   for (let idx = 0; idx < rows.length; idx++) {
     const chatId = rows[idx].chat_id;
     try {
-      const chunks = splitTelegramMessage(messageText, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+      const chunks = splitTelegramMessage(messageTextWithNotice, {
+        maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH,
+        parseMode: 'HTML',
+      });
       for (let i = 0; i < chunks.length; i++) {
         await bot.telegram.sendMessage(chatId, chunks[i], {
           parse_mode: 'HTML',
@@ -939,6 +980,9 @@ export async function sendHourlyTodayLinksToSubscribers(
     return { successCount: 0, failCount: subscribers.length };
   }
 
+  // 캐시/생성된 오늘의 링크 메시지에 이미 공지가 들어 있으면 중복 부착하지 않는다.
+  messageText = appendSunsetNoticeToIndividualMessage(messageText, { parseMode: getParseMode(messageOptions) });
+
   let successCount = 0;
   let failCount = 0;
   const sentChatIds: number[] = [];
@@ -947,7 +991,10 @@ export async function sendHourlyTodayLinksToSubscribers(
   for (let idx = 0; idx < subscribers.length; idx++) {
     const chatId = subscribers[idx];
     try {
-      const chunks = splitTelegramMessage(messageText, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+      const chunks = splitTelegramMessage(messageText, {
+        maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH,
+        parseMode: getParseMode(messageOptions),
+      });
       for (let i = 0; i < chunks.length; i++) {
         await bot.telegram.sendMessage(chatId, chunks[i], messageOptions);
         if (i < chunks.length - 1) {
@@ -1321,10 +1368,24 @@ export async function sendDoctorVilleSurveysToSubscribers(
 
   for (let idx = 0; idx < subscribers.length; idx++) {
     const chatId = subscribers[idx];
+    // 한 구독자에게 여러 설문이 알려지면 종료 예고 공지는 첫 메시지에만 붙인다.
+    let sunsetNoticeAttached = false;
+
     try {
       for (const survey of surveys) {
         const messageContent = buildSingleDoctorVilleSurveyMessage(survey);
-        const chunks = splitTelegramMessage(messageContent.text, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+        const surveyText = sunsetNoticeAttached
+          ? messageContent.text
+          : appendSunsetNoticeToIndividualMessage(messageContent.text, {
+              parseMode: getParseMode(messageContent.options),
+            });
+        if (surveyText !== messageContent.text) {
+          sunsetNoticeAttached = true;
+        }
+        const chunks = splitTelegramMessage(surveyText, {
+          maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH,
+          parseMode: getParseMode(messageContent.options),
+        });
         for (let i = 0; i < chunks.length; i++) {
           await bot.telegram.sendMessage(chatId, chunks[i], messageContent.options);
           if (i < chunks.length - 1) {
@@ -1620,10 +1681,24 @@ export async function sendMedigateSymposiumStartNotice(
 
   for (let idx = 0; idx < subscribers.length; idx++) {
     const chatId = subscribers[idx];
+    // 한 구독자에게 여러 심포지움이 알려지면 종료 예고 공지는 첫 메시지에만 붙인다.
+    let sunsetNoticeAttached = false;
+
     try {
       for (const item of items) {
         const messageContent = buildMedigateSymposiumStartMessage(item);
-        const chunks = splitTelegramMessage(messageContent.text, { maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH });
+        const symposiumText = sunsetNoticeAttached
+          ? messageContent.text
+          : appendSunsetNoticeToIndividualMessage(messageContent.text, {
+              parseMode: getParseMode(messageContent.options),
+            });
+        if (symposiumText !== messageContent.text) {
+          sunsetNoticeAttached = true;
+        }
+        const chunks = splitTelegramMessage(symposiumText, {
+          maxLength: TELEGRAM_SAFE_MESSAGE_LENGTH,
+          parseMode: getParseMode(messageContent.options),
+        });
         for (let i = 0; i < chunks.length; i++) {
           await bot.telegram.sendMessage(chatId, chunks[i], messageContent.options);
           if (i < chunks.length - 1) {
