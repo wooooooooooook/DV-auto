@@ -65,6 +65,53 @@ export function buildSunsetNoticeBlock(): string {
   );
 }
 
+/** 개별 알림에 붙는 종료 예고 공지를 식별하는 표식 (중복 부착 방지용) */
+export const SUNSET_NOTICE_MARKER = '[중요] 봇 운영 종료 안내';
+
+/** 개별 알림 발송에 쓰는 텔레그램 parse_mode */
+export type SunsetNoticeParseMode = 'HTML' | 'MarkdownV2' | 'Markdown' | undefined;
+
+/** 종료 예고 공지를 지정한 parse_mode에 맞는 문자열로 만듭니다. (HTML이 아니면 평문) */
+export function buildSunsetNoticeBlockForParseMode(parseMode?: SunsetNoticeParseMode): string {
+  if (parseMode === 'HTML') return buildSunsetNoticeBlock();
+  const plain =
+    '🛑 [중요] 봇 운영 종료 안내 (2026-12-23)\n' +
+    '닥터빌이 이용약관 변경안(AI·자동화 수단 이용 제한)을 공고했습니다(2026-12-23 시행).\n' +
+    '이에 따라 이 봇은 2026년 12월 23일부로 운영을 중단합니다.\n' +
+    '• 오늘의 링크 모음은 12월 22일까지 발송됩니다.\n' +
+    '• 12월 23일부터 공지 채널 운영 중단, 개별 알림봇(@DV_notice_bot) 알림 중단\n' +
+    `약관 변경 안내: ${DOCTORVILLE_TERMS_NOTICE_URL}`;
+  if (parseMode === 'MarkdownV2') {
+    // MarkdownV2는 예약 문자를 그대로 두면 400 오류가 나므로 이스케이프한다.
+    return plain.replace(/([\\_*[\]()~`>#+\-=|{}.!])/g, '\\$1');
+  }
+  return plain;
+}
+
+export interface IndividualSunsetNoticeOptions {
+  /** 포함 여부 판정 기준 시각 (기본: 현재) */
+  now?: Date;
+  /** 알림 발송에 쓰는 parse_mode. HTML이 아니면 태그가 노출되지 않도록 평문 공지를 붙인다. */
+  parseMode?: SunsetNoticeParseMode;
+}
+
+/**
+ * 구독자 개별 알림(공지봇 1:1 메시지)에 종료 예고 공지를 덧붙입니다.
+ *
+ * - 2026-12-15 ~ 2026-12-22 (KST) 발송분에만 붙습니다. (중단일 이후에는 발송 자체가 없음)
+ * - '오늘의 링크' 개별 발송분처럼 이미 공지가 들어 있는 메시지는 중복 부착하지 않습니다.
+ * - 알림 본문(마감 임박·세미나 시작 등)이 먼저 보이도록 메시지 맨 아래에 붙입니다.
+ */
+export function appendSunsetNoticeToIndividualMessage(
+  message: string,
+  options: IndividualSunsetNoticeOptions = {},
+): string {
+  if (!message) return message;
+  if (!shouldIncludeSunsetNotice(null, options.now ?? new Date())) return message;
+  if (message.includes(SUNSET_NOTICE_MARKER)) return message;
+  return `${message}\n\n${buildSunsetNoticeBlockForParseMode(options.parseMode)}`;
+}
+
 /** 닥터빌 작업/명령이 중단되었을 때 돌려주는 안내 문구 */
 export function buildSunsetBlockedMessage(taskName?: string | null): string {
   const label = taskName ? ` (${taskName})` : '';
