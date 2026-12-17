@@ -1,6 +1,7 @@
 import type { TaskContext, TaskResult } from '../types';
 import { MedigateClient, type MedigateApplyWorkflowResult } from '../modules/medigate_api';
 import * as logger from '../services/logger';
+import { buildImmediatelyStoppedMessage, isPlatformStopped } from '../core/immediate_stop';
 
 /**
  * 텔레그램 전송용 메디게이트 심포지움 신청 결과 메시지 포맷팅
@@ -91,6 +92,18 @@ export function formatMedigateApplyMessage(result: MedigateApplyWorkflowResult):
  * 메디게이트 심포지움 자동 신청 태스크 실행기
  */
 export async function run(ctx?: TaskContext): Promise<TaskResult> {
+  // 메디게이트 자동화는 2026-12-17부터 즉시 중단 상태이다.
+  // runner(스케줄/수동 실행)뿐 아니라 기타일일퀘스트처럼 이 모듈을 직접 호출하는 경로도 함께 막는다.
+  if (isPlatformStopped('medigate')) {
+    logger.warn('[immediate-stop] 메디게이트 자동화가 중단되어 medigate_apply_symposium 실행을 건너뜁니다.');
+    return {
+      success: false,
+      sunsetBlocked: true,
+      silent: true,
+      message: buildImmediatelyStoppedMessage('medigate_apply_symposium'),
+    };
+  }
+
   const client = new MedigateClient();
   const options = ctx?.args || {};
 

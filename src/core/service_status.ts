@@ -2,6 +2,7 @@ import * as scheduler from './scheduler';
 import * as taskRegistry from './taskRegistry';
 import { getDoctorvilleServiceState, getSeoulDateTimeString } from './sunset';
 import { getKeymediServiceState } from './keymedi_sunset';
+import { IMMEDIATE_STOP_DATE } from './immediate_stop';
 
 /** 업타임(초)을 사람이 읽기 쉬운 문구로 변환합니다. */
 export function formatUptime(uptimeSeconds: number): string {
@@ -60,9 +61,8 @@ export function buildServiceStatusMessage(input: ServiceStatusInput = {}): strin
     );
   }
 
-  const remainingFeatures = ['메디게이트', 'HMP', '인터엠디', ...(keymediState.stopped ? [] : ['키메디']), '닥플'].join(
-    '·',
-  );
+  const remainingFeatures = ['인터엠디', ...(keymediState.stopped ? [] : ['키메디'])].join('·');
+  lines.push(`• HMP·메디게이트·닥플 기능: 🛑 중단됨 (${IMMEDIATE_STOP_DATE} 즉시 중단)`);
   lines.push(`• 유지 기능: ${remainingFeatures}, 관리자 명령(/status 등)`);
   lines.push(`• 등록 태스크 ${taskCount}개 / 스케줄 태스크 ${scheduledCount}개`);
   return lines.join('\n');

@@ -1,6 +1,7 @@
 import type { TaskContext, TaskResult } from '../types';
 import { HmpClient, type HmpAttendanceWorkflowResult } from '../modules/hmp_api';
 import * as logger from '../services/logger';
+import { buildImmediatelyStoppedMessage, isPlatformStopped } from '../core/immediate_stop';
 
 export function formatHmpAttendanceMessage(result: HmpAttendanceWorkflowResult): string {
   const now = new Date();
@@ -68,6 +69,17 @@ export function formatHmpAttendanceMessage(result: HmpAttendanceWorkflowResult):
 }
 
 export async function run(_ctx?: TaskContext): Promise<TaskResult> {
+  // HMP 자동화는 2026-12-17부터 즉시 중단 상태이다.
+  // runner(스케줄/수동 실행)뿐 아니라 기타일일퀘스트처럼 이 모듈을 직접 호출하는 경로도 함께 막는다.
+  if (isPlatformStopped('hmp')) {
+    logger.warn('[immediate-stop] HMP 자동화가 중단되어 hmp_attendance 실행을 건너뜁니다.');
+    return {
+      success: false,
+      sunsetBlocked: true,
+      message: buildImmediatelyStoppedMessage('hmp_attendance'),
+    };
+  }
+
   logger.info('[HMP] 출석체크 및 캡슐 조회 태스크 시작');
   const client = new HmpClient();
 

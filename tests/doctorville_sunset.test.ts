@@ -268,8 +268,8 @@ describe('닥터빌 서비스 종료(선셋) 정책 테스트', () => {
 
     it('중단일에도 비-닥터빌 태스크는 정상 실행된다', async () => {
       freezeAtKst('2026-12-23T00:00:00+09:00');
-      const runSpy = vi.fn(async () => ({ success: true, message: 'HMP 출석체크 완료' }));
-      const task = { name: 'hmp_attendance', run: runSpy } as unknown as Task;
+      const runSpy = vi.fn(async () => ({ success: true, message: '인터엠디 퀴즈 완료' }));
+      const task = { name: 'intermd_quiz', run: runSpy } as unknown as Task;
 
       const result = await runner.runTask(task);
 
@@ -315,7 +315,7 @@ describe('닥터빌 서비스 종료(선셋) 정책 테스트', () => {
       freezeAtKst('2026-12-23T00:00:00+09:00');
       const [middleware] = installAdminMiddleware();
 
-      for (const command of ['/run_hmp_attendance_now', '/run_etc_daily_quests_now', '/status', '/log 10']) {
+      for (const command of ['/run_intermd_quiz_now', '/run_etc_daily_quests_now', '/status', '/log 10']) {
         const { ctx, replies, next, nextCalled } = createAdminCtx(command);
         await middleware(ctx, next);
         assert.strictEqual(nextCalled(), true, `${command} 는 처리되어야 함`);
