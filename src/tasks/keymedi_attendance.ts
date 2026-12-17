@@ -1,5 +1,6 @@
 import type { TaskContext, TaskResult } from '../types';
 import { KeymediClient, type KeymediAttendanceWorkflowResult } from '../modules/keymedi_api';
+import { buildKeymediSunsetBlockedMessage, isKeymediServiceStopped } from '../core/keymedi_sunset';
 import * as logger from '../services/logger';
 
 export function formatKeymediAttendanceMessage(result: KeymediAttendanceWorkflowResult): string {
@@ -96,6 +97,17 @@ export function formatKeymediAttendanceMessage(result: KeymediAttendanceWorkflow
 }
 
 export async function run(ctx?: TaskContext): Promise<TaskResult> {
+  // 키메디 자동화 중단일(2027-01-05 KST) 이후에는 로그인·출석체크·설문 조회를 일절 수행하지 않는다.
+  // runner(스케줄/수동 실행)뿐 아니라 기타일일퀘스트처럼 이 모듈을 직접 호출하는 경로도 함께 막는다.
+  if (isKeymediServiceStopped()) {
+    logger.warn('[sunset] 키메디 자동화가 중단되어 keymedi_attendance 실행을 건너뜁니다.');
+    return {
+      success: false,
+      sunsetBlocked: true,
+      message: buildKeymediSunsetBlockedMessage('keymedi_attendance'),
+    };
+  }
+
   const client = new KeymediClient();
   const uid = ctx?.args?.uid;
   const password = ctx?.args?.password;

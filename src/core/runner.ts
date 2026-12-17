@@ -3,6 +3,7 @@ import * as storage from '../services/storage';
 import * as logger from '../services/logger';
 import * as utils from '../modules/utils';
 import { buildSunsetBlockedMessage, isDoctorvilleServiceStopped, isDoctorvilleTask } from './sunset';
+import { buildKeymediSunsetBlockedMessage, isKeymediServiceStopped, isKeymediTask } from './keymedi_sunset';
 import type { Task, TaskContext, TaskResult, TaskLockData } from '../types';
 
 export const DEFAULT_LOCK_TTL_MS = 130 * 1000; // 2분 10초
@@ -65,6 +66,17 @@ async function runTask(task: Task, ctx: TaskContext = {}): Promise<TaskResult | 
   if (isDoctorvilleTask(name) && isDoctorvilleServiceStopped()) {
     logger.warn(`[sunset] 닥터빌 서비스가 중단되어 태스크 '${name}' 실행을 건너뜁니다.`);
     return { success: false, sunsetBlocked: true, message: buildSunsetBlockedMessage(name) } as TaskResult;
+  }
+
+  // 키메디 자동화 중단일(2027-01-05 KST) 이후에는 키메디 태스크를 실행하지 않는다.
+  // (기타일일퀘스트 등 다른 태스크와 관리자봇은 그대로 동작)
+  if (isKeymediTask(name) && isKeymediServiceStopped()) {
+    logger.warn(`[sunset] 키메디 자동화가 중단되어 태스크 '${name}' 실행을 건너뜁니다.`);
+    return {
+      success: false,
+      sunsetBlocked: true,
+      message: buildKeymediSunsetBlockedMessage(name),
+    } as TaskResult;
   }
 
   logger.info('runTask start', name);

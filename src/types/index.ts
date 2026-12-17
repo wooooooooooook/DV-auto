@@ -31,7 +31,7 @@ export interface TaskResult {
   screenshotPaths?: string[];
   options?: Record<string, unknown>;
   silent?: boolean;
-  /** 닥터빌 서비스 중단(2026-12-23)으로 실행이 차단된 결과인지 여부 */
+  /** 서비스 중단(닥터빌 2026-12-23, 키메디 2027-01-05)으로 실행이 차단된 결과인지 여부 */
   sunsetBlocked?: boolean;
 }
 
