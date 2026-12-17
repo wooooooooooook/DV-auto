@@ -38,6 +38,7 @@ import { isDockerEnv } from './runtime_env';
 import { fetchFormattedCommitInfo, formatCommitInfo } from './version';
 import { getDoctorvilleServiceState } from './sunset';
 import { getKeymediServiceState } from './keymedi_sunset';
+import { IMMEDIATE_STOP_DATE } from './immediate_stop';
 import type { Task } from '../types';
 
 dns.setDefaultResultOrder('ipv4first');
@@ -380,7 +381,7 @@ const hourlyTodayLinksTask: Task = {
 scheduler.scheduleTaskCron(hourlyTodayLinksTask);
 taskRegistry.registerTask(hourlyTodayLinksTask);
 
-// 기타일일퀘스트 통합 태스크 (인터엠디 -> 키메디 -> HMP -> 메디게이트 -> 닥플 순차 실행)
+// 기타일일퀘스트 통합 태스크 (인터엠디 -> 키메디 순차 실행; HMP·메디게이트·닥플은 2026-12-17부터 중단)
 const etcDailyQuestsTask: Task = {
   name: '기타일일퀘스트',
   schedule: ETC_DAILY_QUESTS_CRON,
@@ -397,6 +398,7 @@ taskRegistry.registerTask({
 scheduler.scheduleTaskCron(etcDailyQuestsTask);
 
 // 개별 실행을 위한 태스크 등록 (스케줄 크론은 기타일일퀘스트로 통합)
+// 닥플 자동화는 2026-12-17부터 중단되어 실행되지 않는다. (등록은 유지하여 수동 실행 시 중단 안내를 돌려준다)
 const docpleDailyTask: Task = {
   name: 'docple_daily',
   run: async (ctx) => {
@@ -467,7 +469,8 @@ const medigateSymposiumMonitorTask: Task = {
   },
 };
 taskRegistry.registerTask(medigateSymposiumMonitorTask);
-scheduler.scheduleTaskCron(medigateSymposiumMonitorTask);
+// 메디게이트 온에어 심포지움 감시(로그인·목록 조회·시청 트리거)는 2026-12-17부터 즉시 중단되어
+// 크론 스케줄을 등록하지 않는다. (태스크 등록은 유지하여 수동 실행도 중단 안내로 응답한다)
 
 process.stdin.resume();
 function checkAndResumeTasks(): void {
@@ -562,9 +565,7 @@ async function bootstrap(): Promise<void> {
     startupMsg += `\n• 커밋: ${commitInfo}`;
   }
   if (doctorvilleState.stopped) {
-    const remainingFeatures = ['메디게이트', 'HMP', '인터엠디', '키메디', '닥플']
-      .filter((name) => !(name === '키메디' && keymediState.stopped))
-      .join('/');
+    const remainingFeatures = ['인터엠디', ...(keymediState.stopped ? [] : ['키메디'])].join('/');
     startupMsg +=
       `\n🛑 닥터빌 서비스 중단 상태입니다(${doctorvilleState.shutdownDate}~).` +
       ` 공지봇·닥터빌 작업은 실행되지 않으며, 관리자봇과 다른 기능(${remainingFeatures})만 동작합니다.`;
@@ -576,6 +577,9 @@ async function bootstrap(): Promise<void> {
       `\n🛑 키메디 자동화 중단 상태입니다(${keymediState.shutdownDate}~).` +
       ' 키메디 이용약관 개정(자동화 금지)에 따라 키메디 출석체크·설문 조회는 실행되지 않습니다.';
   }
+  startupMsg +=
+    `\n🛑 HMP·메디게이트·닥플 자동화는 중단 상태입니다(${IMMEDIATE_STOP_DATE} 즉시 중단).` +
+    ' 인터엠디 오늘의 퀴즈와 관리자봇·족보 조회만 동작합니다.';
   logger.info(`앱 온라인 알림 전송 (커밋: ${commitInfo ?? '미확인'})`);
   utils.sendTelegram(startupMsg).catch((err) => logger.error('Failed to send startup notification:', err));
 
@@ -590,7 +594,8 @@ async function bootstrap(): Promise<void> {
 
   checkAndResumeTasks();
   runTask(syncSeminarsTask).catch((err) => logger.error('Startup sync_seminars check failed:', err));
-  checkAndWatchMedigateSymposiums().catch((err) => logger.error('Startup medigate monitor check failed:', err));
+  // 메디게이트 온에어 심포지움 감시(로그인/폴링)는 2026-12-17부터 즉시 중단되어 기동 시에도 호출하지 않는다.
+  logger.info('[immediate-stop] 메디게이트 자동화 중단: 기동 시 온에어 심포지움 체크를 생략합니다.');
 }
 
 bootstrap().catch((err) => logger.error('Bootstrap 실패:', err));

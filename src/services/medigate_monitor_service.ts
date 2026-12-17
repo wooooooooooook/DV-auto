@@ -5,6 +5,7 @@ import { isTaskRunning } from './seminar_monitor_trigger';
 import * as taskRegistry from '../core/taskRegistry';
 import { runTask } from '../core/runner';
 import { sendMedigateSymposiumStartNotice } from './subscription_service';
+import { isPlatformStopped } from '../core/immediate_stop';
 
 export interface MedigateWatchedRecord {
   webinarIdx: number;
@@ -91,6 +92,23 @@ export async function checkAndWatchMedigateSymposiums(
     client?: MedigateClient;
   } = {},
 ): Promise<CheckAndWatchResult> {
+  // 메디게이트 자동화는 2026-12-17부터 즉시 중단 상태이다.
+  // 기동 시 체크·스케줄 감시·수동 호출 어느 경로로도 로그인/목록 조회/시작 알림을 수행하지 않는다.
+  if (isPlatformStopped('medigate')) {
+    logger.info('[immediate-stop] 메디게이트 자동화가 중단되어 온에어 심포지움 감시를 건너뜁니다.');
+    return {
+      checked: false,
+      totalOnAir: 0,
+      targets: [],
+      watchedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      results: [],
+      message: '메디게이트 자동화가 중단되었습니다.',
+      silent: true,
+    };
+  }
+
   const dateStr = getTodayKstDateString(options.now);
 
   if (isTaskRunning('medigate_watch_symposium') || isTaskRunning('medigate_watch')) {

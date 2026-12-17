@@ -2,6 +2,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MedigateClient, type MedigateApplyWorkflowResult } from '../src/modules/medigate_api';
 import { formatMedigateApplyMessage, run as runMedigateApply } from '../src/tasks/medigate_apply_symposium';
 
+// HMP 자동화 즉시 중단(2026-12-17) 게이트를 해제해 중단 이전 워크플로 동작을 검증한다.
+// (실제 서비스에서는 isPlatformStopped()가 항상 true이므로 태스크는 실행되지 않는다)
+vi.mock('../src/core/immediate_stop', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/core/immediate_stop')>();
+  return { ...actual, isPlatformStopped: () => false };
+});
+
 describe('Medigate Apply Symposium Tests', () => {
   beforeEach(() => {
     vi.restoreAllMocks();

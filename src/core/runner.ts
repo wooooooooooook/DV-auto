@@ -4,6 +4,7 @@ import * as logger from '../services/logger';
 import * as utils from '../modules/utils';
 import { buildSunsetBlockedMessage, isDoctorvilleServiceStopped, isDoctorvilleTask } from './sunset';
 import { buildKeymediSunsetBlockedMessage, isKeymediServiceStopped, isKeymediTask } from './keymedi_sunset';
+import { buildImmediatelyStoppedMessage, isImmediatelyStoppedTask } from './immediate_stop';
 import type { Task, TaskContext, TaskResult, TaskLockData } from '../types';
 
 export const DEFAULT_LOCK_TTL_MS = 130 * 1000; // 2분 10초
@@ -76,6 +77,17 @@ async function runTask(task: Task, ctx: TaskContext = {}): Promise<TaskResult | 
       success: false,
       sunsetBlocked: true,
       message: buildKeymediSunsetBlockedMessage(name),
+    } as TaskResult;
+  }
+
+  // HMP·메디게이트·닥플 자동화는 2026-12-17부터 즉시 중단 상태이다.
+  // 스케줄러·관리자봇 수동 실행·autoResume 어느 경로로도 이 3개 플랫폼 태스크는 실행하지 않는다.
+  if (isImmediatelyStoppedTask(name)) {
+    logger.warn(`[immediate-stop] HMP·메디게이트·닥플 자동화가 중단되어 태스크 '${name}' 실행을 건너뜁니다.`);
+    return {
+      success: false,
+      sunsetBlocked: true,
+      message: buildImmediatelyStoppedMessage(name),
     } as TaskResult;
   }
 

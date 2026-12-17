@@ -6,13 +6,7 @@ import * as runner from '../../../core/runner';
 import * as taskRegistry from '../../../core/taskRegistry';
 import { replyWithSplit } from '../../../modules/utils';
 import { syncChannelSeminarStatusOnQuizRegister, setSeminarQuizAnswer } from '../../../tasks/monitor_seminars_notice';
-import {
-  loginDocple,
-  getDocpleActiveQuizzes,
-  getDocpleQuizDetail,
-  submitDocpleQuiz,
-  matchDocpleQuizAnswersWithCheatsheet,
-} from '../../../modules/docple_api';
+import { IMMEDIATE_STOP_DATE } from '../../../core/immediate_stop';
 import {
   SEMINAR_QUIZ_CHEATSHEET_FILE,
   loadSeminarQuizCheatsheet,
@@ -404,59 +398,10 @@ export function setupQuizCommands(adminBot: Telegraf): void {
         replyText.includes('💊 [닥플');
 
       if (isDocpleQuiz) {
-        try {
-          const docpleUser = process.env.DOCPLE_USER;
-          const docplePass = process.env.DOCPLE_PASS;
-          if (docpleUser && docplePass) {
-            const loginRes = await loginDocple(docpleUser, docplePass);
-            const accessToken = loginRes.data?.accessToken;
-            if (loginRes.success && accessToken) {
-              const activeQuizzes = await getDocpleActiveQuizzes(accessToken);
-              const cheatsheet = await loadSeminarQuizCheatsheet();
-
-              let submittedCount = 0;
-              let totalGrantedCash = 0;
-              const submitDetails: string[] = [];
-
-              for (const q of activeQuizzes) {
-                const quizDetail = await getDocpleQuizDetail(accessToken, q.quizId);
-                if (!quizDetail || quizDetail.hasPassedBefore) continue;
-
-                const matchResult = matchDocpleQuizAnswersWithCheatsheet(quizDetail, cheatsheet);
-                if (matchResult.isFullyMatched && quizDetail.canAttempt !== false) {
-                  const submitRes = await submitDocpleQuiz(
-                    accessToken,
-                    q.quizId,
-                    matchResult.answers.map((a) => ({
-                      questionId: a.questionId,
-                      selectedOptionId: a.selectedOptionId,
-                    })),
-                  );
-
-                  if (submitRes.success && submitRes.isPassed) {
-                    submittedCount++;
-                    const cash = submitRes.grantedCash ?? 0;
-                    totalGrantedCash += cash;
-                    submitDetails.push(`• ${q.quizName}: 정답 통과 (+${cash.toLocaleString()} 캐시)`);
-                  } else {
-                    submitDetails.push(`• ${q.quizName}: 제출 실패 (${submitRes.message || '오답'})`);
-                  }
-                }
-              }
-
-              if (submittedCount > 0) {
-                docpleSubmitNotice = `\n\n🎉 [닥플 e-디테일링] 퀴즈 정답 자동 제출 성공!\n${submitDetails.join('\n')}\n총 적립: +${totalGrantedCash.toLocaleString()} 캐시`;
-              } else if (submitDetails.length > 0) {
-                docpleSubmitNotice = `\n\n⚠️ [닥플 e-디테일링] 퀴즈 제출 결과:\n${submitDetails.join('\n')}`;
-              }
-            } else {
-              docpleSubmitNotice = `\n\n⚠️ [닥플 자동 제출 실패] 로그인 실패: ${loginRes.message}`;
-            }
-          }
-        } catch (docpleErr) {
-          logger.error('닥플 퀴즈 답장 자동 제출 실패', docpleErr);
-          docpleSubmitNotice = `\n\n⚠️ [닥플 자동 제출 오류] ${docpleErr instanceof Error ? docpleErr.message : String(docpleErr)}`;
-        }
+        // 닥플 자동화는 2026-12-17부터 즉시 중단되어, 족보 등록만 반영하고 닥플 API 로그인·정답 제출은 하지 않는다.
+        // (자동 제출 구현은 중단과 함께 제거했다. 되살리려면 닥플 중단 정책을 먼저 해제해야 한다)
+        logger.info('[immediate-stop] 닥플 자동화가 중단되어 닥플 퀴즈 정답 자동 제출을 건너뜁니다.');
+        docpleSubmitNotice = `\n\n🛑 [닥플] 자동화 중단(${IMMEDIATE_STOP_DATE}~)으로 퀴즈 정답 자동 제출은 실행하지 않았습니다. (족보 등록만 반영)`;
       }
 
       const seminarInfo = extractSeminarInfoFromText(replyText);
