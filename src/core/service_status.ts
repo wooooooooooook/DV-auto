@@ -1,6 +1,7 @@
 import * as scheduler from './scheduler';
 import * as taskRegistry from './taskRegistry';
 import { getDoctorvilleServiceState, getSeoulDateTimeString } from './sunset';
+import { getKeymediServiceState } from './keymedi_sunset';
 
 /** 업타임(초)을 사람이 읽기 쉬운 문구로 변환합니다. */
 export function formatUptime(uptimeSeconds: number): string {
@@ -32,6 +33,7 @@ export function buildServiceStatusMessage(input: ServiceStatusInput = {}): strin
   const now = input.now ?? new Date();
   const uptimeSeconds = input.uptimeSeconds ?? process.uptime();
   const state = getDoctorvilleServiceState(now);
+  const keymediState = getKeymediServiceState(now);
   const scheduledCount = scheduler.getScheduledTasks().length;
   const taskCount = taskRegistry.getAll().length;
 
@@ -50,7 +52,18 @@ export function buildServiceStatusMessage(input: ServiceStatusInput = {}): strin
     lines.push('• 공지봇: 운영 중');
   }
 
-  lines.push('• 유지 기능: 메디게이트·HMP·인터엠디·키메디·닥플, 관리자 명령(/status 등)');
+  if (keymediState.stopped) {
+    lines.push(`• 키메디 기능: 🛑 중단됨 (${keymediState.shutdownDate}부로 자동 중단)`);
+  } else {
+    lines.push(
+      `• 키메디 기능: 운영 중 (${keymediState.shutdownDate} 00:00 KST 자동 중단 예정, D-${keymediState.daysUntilShutdown})`,
+    );
+  }
+
+  const remainingFeatures = ['메디게이트', 'HMP', '인터엠디', ...(keymediState.stopped ? [] : ['키메디']), '닥플'].join(
+    '·',
+  );
+  lines.push(`• 유지 기능: ${remainingFeatures}, 관리자 명령(/status 등)`);
   lines.push(`• 등록 태스크 ${taskCount}개 / 스케줄 태스크 ${scheduledCount}개`);
   return lines.join('\n');
 }

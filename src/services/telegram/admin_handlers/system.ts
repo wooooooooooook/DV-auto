@@ -394,10 +394,10 @@ export function setupSystemCommands(adminBot: Telegraf): void {
 - /run_quiz_now: 즉시 오늘의 퀴즈 작업(today_quiz)을 실행합니다.
 - /run_intermd_quiz_now: 즉시 인터엠디 오늘의 퀴즈 작업(intermd_quiz)을 실행합니다.
 - /run_docple_daily_now: 즉시 닥플 일일 자동화(docple_daily)를 실행합니다.
-- /run_keymedi_attendance_now: 즉시 키메디 출석체크 & 포인트 확인(keymedi_attendance)을 실행합니다.
+- /run_keymedi_attendance_now: 즉시 키메디 출석체크 & 포인트 확인(keymedi_attendance)을 실행합니다. (2027-01-05부터 자동 중단)
 - /run_hmp_attendance_now: 즉시 HMP 출석체크 & 보유 캡슐 확인(hmp_attendance)을 실행합니다.
 - /run_medigate_apply_now: 즉시 메디게이트 심포지움 자동 신청(medigate_apply)을 실행합니다.
-- /run_etc_daily_quests_now: 즉시 기타일일퀘스트(인터엠디/키메디/HMP/메디게이트/닥플 순차 실행)를 실행합니다.
+- /run_etc_daily_quests_now: 즉시 기타일일퀘스트(인터엠디/키메디/HMP/메디게이트/닥플 순차 실행)를 실행합니다. (키메디 단계는 2027-01-05부터 건너뜀)
 - /monitor_lunch_seminar_now: 즉시 점심 세미나 모니터링을 시작합니다.
 - /monitor_dinner_seminar_now: 즉시 저녁 세미나 모니터링을 시작합니다.
 
@@ -427,7 +427,7 @@ export function setupSystemCommands(adminBot: Telegraf): void {
 - /channel_messages [날짜]: 공지방 전송 메시지 ID 목록 조회 (기본: 오늘)
 
 ⚙️ 시스템 & 관리:
-- /status: 봇 상태(업타임·닥터빌 중단 여부·스케줄 수) 확인
+- /status: 봇 상태(업타임·닥터빌/키메디 중단 여부·스케줄 수) 확인
 - /test_llm [프롬프트]: Hermes LLM 연결 및 질의 테스트 (/llm 으로도 실행 가능)
 - /schedules: 스케줄된 작업 목록을 확인합니다.
 - /log [수량]: 최근 로그를 가져옵니다. (기본값: 20, 도커에서는 인메모리 로그)

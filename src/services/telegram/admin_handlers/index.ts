@@ -8,6 +8,11 @@ import {
   isDoctorvilleServiceStopped,
   parseBotCommand,
 } from '../../../core/sunset';
+import {
+  buildKeymediSunsetBlockedMessage,
+  isKeymediAdminCommand,
+  isKeymediServiceStopped,
+} from '../../../core/keymedi_sunset';
 import { createSeminarDetailHandler } from '../seminar_detail_handler';
 import { createSeminarDeleteHandler } from '../seminar_delete_handler';
 import { createSeminarPointHandler } from '../seminar_point_handler';
@@ -34,14 +39,20 @@ export function setupAdminBotMiddleware(adminBot: Telegraf): void {
 
     // 닥터빌 서비스 중단(2026-12-23 KST) 이후에는 닥터빌 관련 명령만 안내로 대체하고,
     // 비-닥터빌 명령(메디게이트/HMP/인터엠디/키메디/닥플, /status, /log 등)은 그대로 처리한다.
-    if (isDoctorvilleServiceStopped()) {
-      const text = ctx.message && 'text' in ctx.message ? ctx.message.text : undefined;
-      const command = parseBotCommand(text);
-      if (command && isDoctorvilleAdminCommand(command)) {
-        logger.warn(`[sunset] 중단된 닥터빌 명령 차단: /${command} (from: ${ctx.from?.username || ctx.from?.id})`);
-        await replyWithSplit(ctx, buildSunsetBlockedMessage(command)).catch(() => {});
-        return;
-      }
+    // 키메디 자동화 중단(2027-01-05 KST) 이후에도 같은 방식으로 키메디 명령만 안내로 대체한다.
+    const text = ctx.message && 'text' in ctx.message ? ctx.message.text : undefined;
+    const command = parseBotCommand(text);
+
+    if (command && isDoctorvilleServiceStopped() && isDoctorvilleAdminCommand(command)) {
+      logger.warn(`[sunset] 중단된 닥터빌 명령 차단: /${command} (from: ${ctx.from?.username || ctx.from?.id})`);
+      await replyWithSplit(ctx, buildSunsetBlockedMessage(command)).catch(() => {});
+      return;
+    }
+
+    if (command && isKeymediServiceStopped() && isKeymediAdminCommand(command)) {
+      logger.warn(`[sunset] 중단된 키메디 명령 차단: /${command} (from: ${ctx.from?.username || ctx.from?.id})`);
+      await replyWithSplit(ctx, buildKeymediSunsetBlockedMessage(command)).catch(() => {});
+      return;
     }
 
     return next();
